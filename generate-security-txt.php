@@ -16,7 +16,8 @@
  * Plugin Name:       Generate Security.txt
  * Plugin URI:        https://wordpress.org/plugins/generate-security-txt/
  * Description:       Generate a PGP signed security.txt file with ease. Go to tools to generate the security.txt file or click below on 'Go to settings' to get started.
- * Version:           1.0.14
+ * Version:           1.0.15
+ * Requires at least: 6.3
  * Author:            Vereniging van Registrars
  * Author URI:        https://www.verenigingvanregistrars.nl/
  * License:           GPL-2.0+
@@ -35,7 +36,7 @@ if ( ! defined( 'WPINC' ) ) {
  * Start at version 1.0.0 and use SemVer - https://semver.org
  * Rename this for your plugin and update it as you release new versions.
  */
-define( 'GENERATE_SECURITY_TXT_VERSION', '1.0.14' );
+define( 'GENERATE_SECURITY_TXT_VERSION', '1.0.15' );
 
 /**
  * The code that runs during plugin activation.

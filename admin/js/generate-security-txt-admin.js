@@ -196,10 +196,10 @@
                     // console.log('finished action');
 
                     var $finishedActionItem = $('#' + response.finished_action);
-                    var $checkmark = $('<div>', {
-                        'class': 'dashicons dashicons-yes'
+                    var $statusIcon = $('<div>', {
+                        'class': response.status ? 'dashicons dashicons-yes' : 'dashicons dashicons-no'
                     });
-                    $finishedActionItem.html($checkmark.prop('outerHTML') + " " + response.finished_text);
+                    $finishedActionItem.html($statusIcon.prop('outerHTML') + " " + response.finished_text);
                 }
 
                 if(response.continue && response.next_action && response.next_start_text) {

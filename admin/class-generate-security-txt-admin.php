@@ -640,9 +640,21 @@ class Generate_Security_Txt_Admin {
             // Parse the serialized form data into an associative array
             parse_str( $form_data, $form_data_array );
 
-            // Sanitize email addresses in the 'contact' array
+            // Contact fields accept an email address, phone number or HTTPS URL.
             if (!empty($form_data_array['contact']) && is_array($form_data_array['contact'])) {
-                $sanitized_form_data['contact'] = array_map('sanitize_email', $form_data_array['contact']);
+                $sanitized_form_data['contact'] = array_map(function ($value) {
+                    if ( ! is_string($value) ) {
+                        return '';
+                    }
+                    $value = trim($value);
+                    if ( ctype_digit($value) && $this->is_possibly_phonenumber($value) ) {
+                        return $value;
+                    }
+                    if ( 'https' === wp_parse_url($value, PHP_URL_SCHEME) && wp_parse_url($value, PHP_URL_HOST) ) {
+                        return esc_url_raw($value, ['https']);
+                    }
+                    return sanitize_email($value);
+                }, $form_data_array['contact']);
             }
 
             // Sanitize the 'expires' date fields
@@ -1437,20 +1449,8 @@ class Generate_Security_Txt_Admin {
                 'text_fail' => __('Old <code>security.txt</code> doesn\'t exist.', 'generate-security-txt'),
                 'loader' => true,
                 'stop_on_fail' => false,
-                'action_on_success' => 'delete_securitytxt',
-                'action_on_fail' => 'create_securitytxt_contents',
-                'process_response' => false,
-                'class' => ''
-            ],
-            'delete_securitytxt' => [
-                'name' => 'delete_securitytxt',
-                'text_start' => __('Deleting old <code>security.txt</code>..', 'generate-security-txt'),
-                'text_success' => __('Deleted old <code>security.txt</code> successfully.', 'generate-security-txt'),
-                'text_fail' => __('Failed to delete old <code>security.txt</code>.', 'generate-security-txt'),
-                'loader' => true,
-                'stop_on_fail' => true,
                 'action_on_success' => 'create_securitytxt_contents',
-                'action_on_fail' => false,
+                'action_on_fail' => 'create_securitytxt_contents',
                 'process_response' => false,
                 'class' => ''
             ],
@@ -1574,7 +1574,10 @@ class Generate_Security_Txt_Admin {
 	        $postdata['action'] = $finished_action;
 	        $postdata['next_action'] = $next_action;
 
-	        $form_data = isset( $_POST['form_data'] ) ? sanitize_text_field( wp_unslash( $_POST['form_data'] ) ) : '';
+	        // The serialized form must be decoded before its individual fields are sanitized.
+	        $form_data = isset( $_POST['form_data'] ) && is_string( $_POST['form_data'] )
+		        ? wp_unslash( $_POST['form_data'] )
+		        : '';
 	        $postdata['form_data'] = $this->sanitize_form_submit_post( $form_data );
 
         if(!empty($postdata) && !empty($postdata['next_action'])) {
@@ -1827,6 +1830,13 @@ class Generate_Security_Txt_Admin {
             return false;
         }
 
+        $contacts = $postdata['contact'] ?? [];
+        $expires = $postdata['expires'] ?? [];
+        if ( ! is_array( $contacts ) || ! array_filter( $contacts ) ||
+            ! is_array( $expires ) || ! $this->inputdate_to_ISOdate( reset( $expires ) ) ) {
+            return false;
+        }
+
         // Retrieve our fields
         $allowed_fields = $this->admin_security_text_generator_fields();
 
@@ -2056,42 +2066,12 @@ class Generate_Security_Txt_Admin {
 		    return false;
 	    }
 
-	    // Try to delete (this is redundant)
-	    if ( ! $this->delete_securitytxt() ) {
-		    return false;
-	    }
-
-	    // Continue
-        $file_securitytxt = $this->get_securitytxt_uri();
-
-	    // Check if the file exists for some reason, we don't want to throw errors
-        if ( ! $wp_filesystem->exists( $file_securitytxt ) ) {
-            $securitytxt_contents = $this->get_securitytxt_contents( true );
-
-            // Write contents to the file
-            if ( $wp_filesystem->put_contents( $file_securitytxt, $securitytxt_contents, FS_CHMOD_FILE ) ) {
-                // File created successfully
-
-                // Read the file contents after writing
-                $actual_contents = $wp_filesystem->get_contents( $file_securitytxt );
-
-                // Normalize line endings using the normalize_line_endings function
-                $normalized_contents = Securitytxt_Encryption::normalize_line_endings($actual_contents);
-
-                // Check if the normalized contents differ from the actual contents
-                if ( $actual_contents !== $normalized_contents ) {
-                    // If different, rewrite the file with normalized contents
-                    $wp_filesystem->put_contents( $file_securitytxt, $normalized_contents, FS_CHMOD_FILE );
-                }
-
-                return true;
-            } else {
-                // Unable to write contents to the file
-                return false;
-            }
+        $securitytxt_contents = $this->get_securitytxt_contents( true );
+        if ( '' === trim( $securitytxt_contents ) ) {
+            return false;
         }
 
-	    return false;
+        return $wp_filesystem->put_contents( $this->get_securitytxt_uri(), $securitytxt_contents, FS_CHMOD_FILE );
     }
 
 
@@ -2135,11 +2115,12 @@ class Generate_Security_Txt_Admin {
         // Retrieve contact email address
         $contact_email = get_option($this::OPTION_FORM_PREFIX . $fields['contact']['name']);
 
-        // We can't proceed without an email address
-        if (empty($contact_email))
+        // Signing needs an email address, which may be after a URL or phone number.
+        $contact_emails = array_filter((array) $contact_email, 'is_email');
+        if (empty($contact_emails))
             return false;
 
-        $contact_email = reset($contact_email);
+        $contact_email = reset($contact_emails);
 
         // There is no name requirement in the security.txt standard, but PGP encryption requires it. We will simply use the email for this again
         $contact_name = $contact_email;
